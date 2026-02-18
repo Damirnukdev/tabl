@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>OVERLORD: GLOBAL DOMINATION</title>
+    <style>
+        :root {
+            --bg: #000;
+            --neon: #39ff14;
+            --danger: #ff073a;
+            --cyan: #00f3ff;
+            --gold: #ffea00;
+        }
+
+        body {
+            margin: 0; background: var(--bg); color: #fff;
+            font-family: 'Arial Black', sans-serif;
+            display: flex; align-items: center; justify-content: center;
+            min-height: 100vh; overflow: hidden;
+        }
+
+        #arena {
+            width: 95%; max-width: 450px; background: #080808;
+            border: 6px solid var(--neon); box-shadow: 0 0 50px rgba(57, 255, 20, 0.15);
+            padding: 20px; position: relative; transition: all 0.2s;
+        }
+
+        /* Табло рекордов */
+        .record-panel {
+            font-size: 0.8rem; color: var(--gold);
+            text-align: right; margin-bottom: 5px; text-transform: uppercase;
+        }
+
+        .header { display: flex; justify-content: space-between; font-size: 1.2rem; margin-bottom: 10px; }
+        .xp-label { color: var(--cyan); }
+        .lvl-label { color: var(--neon); border: 1px solid var(--neon); padding: 2px 8px; }
+
+        #timer-wrap { width: 100%; height: 12px; background: #1a1a1a; border: 2px solid #333; margin: 15px 0; border-radius: 10px; }
+        #timer-fill { width: 100%; height: 100%; background: var(--neon); transition: width 0.1s linear; }
+
+        #question {
+            font-size: 6.5rem; text-align: center; margin: 5px 0;
+            background: linear-gradient(to bottom, #fff 50%, #888 100%);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 0 10px rgba(255,255,255,0.3));
+        }
+
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        
+        .btn {
+            background: #111; border: 3px solid #444; color: #fff;
+            padding: 30px 5px; font-size: 2.8rem; cursor: pointer;
+            transition: 0.1s; font-family: inherit;
+        }
+
+        .btn:active { transform: scale(0.95) rotate(2deg); }
+        .btn.right { background: var(--neon); color: #000; border-color: #fff; }
+        .btn.wrong { background: var(--danger); animation: shake 0.2s; }
+
+        @keyframes shake {
+            0% { transform: translateX(0); }
+            25% { transform: translateX(10px); }
+            75% { transform: translateX(-10px); }
+        }
+
+        #combo-msg {
+            position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 4rem; color: var(--gold); font-style: italic;
+            z-index: 100; pointer-events: none; display: none; text-shadow: 0 0 20px #000;
+        }
+
+        .berserk { animation: pulse-red 0.5s infinite; border-color: var(--danger) !important; }
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 20px var(--danger); }
+            50% { box-shadow: 0 0 60px var(--danger); }
+            100% { box-shadow: 0 0 20px var(--danger); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="arena">
+        <div class="record-panel">РЕКОРД XP: <span id="high-score">0</span></div>
+        <div class="header">
+            <span class="xp-label">XP: <span id="xp">0</span></span>
+            <span class="lvl-label">LVL <span id="lvl">1</span></span>
+        </div>
+
+        <div id="timer-wrap"><div id="timer-fill"></div></div>
+
+        <div id="question">?-?</div>
+
+        <div class="grid" id="grid"></div>
+        <div id="combo-msg">X2!</div>
+    </div>
+
+<script>
+    const state = { 
+        xp: 0, 
+        lvl: 1, 
+        combo: 0, 
+        time: 100, 
+        ans: 0,
+        highScore: localStorage.getItem('overlord_xp') || 0
+    };
+
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    function playNote(f, t, d) {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = t; o.frequency.value = f;
+        g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + d);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(); o.stop(audioCtx.currentTime + d);
+    }
+
+    function spawn() {
+        // Уровни сложности
+        const limit = 5 + state.lvl;
+        const a = Math.floor(Math.random() * limit) + 2;
+        const b = Math.floor(Math.random() * 10) + 2;
+        state.ans = a * b;
+        document.getElementById('question').innerText = `${a}×${b}`;
+        
+        let opts = [state.ans];
+        while(opts.length < 4) {
+            let f = (Math.floor(Math.random() * limit) + 2) * (Math.floor(Math.random() * 11) + 2);
+            if(!opts.includes(f)) opts.push(f);
+        }
+        opts.sort(() => Math.random() - 0.5);
+
+        const grid = document.getElementById('grid');
+        grid.innerHTML = '';
+        opts.forEach(o => {
+            const btn = document.createElement('button');
+            btn.className = 'btn';
+            btn.innerText = o;
+            btn.onclick = () => check(o, btn);
+            grid.appendChild(btn);
+        });
+        state.time = 100;
+    }
+
+    function check(val, btn) {
+        if(val === state.ans) {
+            state.combo++;
+            let gain = 100 * (state.combo > 5 ? 3 : (state.combo > 2 ? 2 : 1));
+            state.xp += gain;
+            btn.classList.add('right');
+            playNote(300 + (state.combo * 40), 'triangle', 0.2);
+            
+            if(state.combo >= 2) {
+                const cm = document.getElementById('combo-msg');
+                cm.innerText = `X${state.combo}!`;
+                cm.style.display = 'block';
+                setTimeout(() => cm.style.display = 'none', 400);
+            }
+            
+            setTimeout(spawn, 150);
+        } else {
+            fail();
+            btn.classList.add('wrong');
+        }
+        update();
+    }
+
+    function fail() {
+        state.combo = 0;
+        state.xp = Math.max(0, state.xp - 200);
+        playNote(80, 'sawtooth', 0.5);
+        document.getElementById('arena').style.borderColor = 'var(--danger)';
+        if(window.navigator.vibrate) window.navigator.vibrate([100, 50, 100]);
+        setTimeout(() => {
+            document.getElementById('arena').style.borderColor = '';
+            spawn();
+        }, 400);
+        update();
+    }
+
+    function update() {
+        state.lvl = Math.floor(state.xp / 1000) + 1;
+        document.getElementById('xp').innerText = state.xp;
+        document.getElementById('lvl').innerText = state.lvl;
+        
+        if(state.xp > state.highScore) {
+            state.highScore = state.xp;
+            localStorage.setItem('overlord_xp', state.xp);
+        }
+        document.getElementById('high-score').innerText = state.highScore;
+
+        // Визуальная эволюция
+        const arena = document.getElementById('arena');
+        if(state.lvl >= 5) {
+            arena.classList.add('berserk');
+            document.documentElement.style.setProperty('--neon', 'var(--danger)');
+        } else if(state.lvl >= 3) {
+            document.documentElement.style.setProperty('--neon', 'var(--gold)');
+        } else {
+            document.documentElement.style.setProperty('--neon', '#39ff14');
+        }
+    }
+
+    setInterval(() => {
+        state.time -= 0.8 + (state.lvl * 0.15);
+        document.getElementById('timer-fill').style.width = state.time + "%";
+        if(state.time <= 0) {
+            state.time = 100; 
+            fail();
+        }
+    }, 100);
+
+    // Инициализация
+    document.getElementById('high-score').innerText = state.highScore;
+    spawn();
+</script>
+</body>
+</html>
